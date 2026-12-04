@@ -409,10 +409,17 @@ pg_exists() {
 
 ensure_pg_role() {
   local role="$1" pass="$2"
+  # :'var' is psql syntax. It is expanded only when psql reads the script
+  # itself. A -c string is sent to the server unchanged, which makes
+  # "PASSWORD :'p'" a syntax error.
   if pg_exists "SELECT 1 FROM pg_roles WHERE rolname='${role}'"; then
-    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -v "p=${pass}" -c "ALTER USER ${role} WITH PASSWORD :'p'"
+    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -v "role=${role}" -v "p=${pass}" <<'SQL'
+ALTER USER :"role" WITH PASSWORD :'p';
+SQL
   else
-    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -v "p=${pass}" -c "CREATE USER ${role} WITH PASSWORD :'p'"
+    runuser -u postgres -- psql -v ON_ERROR_STOP=1 -v "role=${role}" -v "p=${pass}" <<'SQL'
+CREATE USER :"role" WITH PASSWORD :'p';
+SQL
   fi
 }
 
