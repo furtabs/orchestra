@@ -577,7 +577,9 @@ generate_opaque() {
   ensure_node
   say "Generating the OPAQUE server setup (this downloads a small npm package)"
   local raw
-  raw="$(cd /tmp && CI=1 NPM_CONFIG_UPDATE_NOTIFIER=false /opt/node/bin/npx --yes @serenity-kit/opaque@latest create-server-setup)"
+  # npx is a script whose shebang is "#!/usr/bin/env node". Node lives in
+  # /opt/node/bin and is not on the default PATH.
+  raw="$(cd /tmp && PATH="/opt/node/bin:${PATH}" CI=1 NPM_CONFIG_UPDATE_NOTIFIER=false /opt/node/bin/npx --yes @serenity-kit/opaque@latest create-server-setup)"
   OPAQUE_SECRET="$(printf '%s\n' "$raw" | awk 'NF && $0 !~ / / && length($0) > 40 { line = $0 } END { print line }')"
   [[ -n "$OPAQUE_SECRET" ]] || die "OPAQUE setup generator returned nothing. Output was: ${raw}"
   [[ "$OPAQUE_SECRET" != *"'"* ]] || die "OPAQUE secret contains a quote; refusing to write it."
