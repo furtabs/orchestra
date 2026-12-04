@@ -151,6 +151,8 @@ load_or_create_secrets() {
 }
 
 write_secrets_file() {
+  local old_umask
+  old_umask="$(umask)"
   install -d -m 700 "$(dirname "$SECRETS_FILE")"
   umask 077
   cat >"$SECRETS_FILE" <<EOF
@@ -175,6 +177,7 @@ STALWART_BOOTSTRAP_USER='${STALWART_BOOTSTRAP_USER:-}'
 STALWART_BOOTSTRAP_PASSWORD='${STALWART_BOOTSTRAP_PASSWORD:-}'
 EOF
   chmod 600 "$SECRETS_FILE"
+  umask "$old_umask"
 }
 
 save_secrets() { write_secrets_file; }
@@ -469,10 +472,20 @@ install_lldap() {
   else
     repo="xUbuntu_${VERSION_ID}"
   fi
-  echo "deb http://download.opensuse.org/repositories/home:/Masgalor:/LLDAP/${repo}/ /" \
-    >/etc/apt/sources.list.d/home:Masgalor:LLDAP.list
+  # apt reads keys as the unprivileged _apt user. A root-only keyring is ignored,
+  # which then shows up as NO_PUBKEY for the Open Build Service repository.
+  local keyring=/usr/share/keyrings/home_Masgalor_LLDAP.gpg
+  local keytmp
+  install -d -m 755 /usr/share/keyrings
+  rm -f /etc/apt/trusted.gpg.d/home_Masgalor_LLDAP.gpg "$keyring"
+  keytmp="$(mktemp)"
   curl -fsSL "https://download.opensuse.org/repositories/home:Masgalor:LLDAP/${repo}/Release.key" \
-    | gpg --dearmor -o /etc/apt/trusted.gpg.d/home_Masgalor_LLDAP.gpg
+    | gpg --batch --yes --dearmor -o "$keytmp"
+  install -m 644 "$keytmp" "$keyring"
+  rm -f "$keytmp"
+  echo "deb [signed-by=${keyring}] http://download.opensuse.org/repositories/home:/Masgalor:/LLDAP/${repo}/ /" \
+    >/etc/apt/sources.list.d/home:Masgalor:LLDAP.list
+  chmod 644 /etc/apt/sources.list.d/home:Masgalor:LLDAP.list
   if ! apt-get update -qq; then
     rm -f /etc/apt/sources.list.d/home:Masgalor:LLDAP.list
     die "The LLDAP repository for ${repo} is not available. Re-run with --skip-ldap if this host already has a directory."
@@ -621,6 +634,8 @@ setup_orchestra() {
   rm -rf "$tmp" "$zip"
   local base
   base="$(ldap_base_dn)"
+  local old_umask
+  old_umask="$(umask)"
   umask 077
   cat >"$ORCHESTRA_DIR/.env" <<EOF
 DOMAIN=${DOMAIN}
@@ -657,6 +672,7 @@ WEBMAIL_OAUTH_ISSUER_URL=https://oauth.${DOMAIN}
 EOF
   chown aurion:aurion "$ORCHESTRA_DIR/.env"
   chmod 600 "$ORCHESTRA_DIR/.env"
+  umask "$old_umask"
   cat >/etc/systemd/system/aurion-orchestra.service <<EOF
 [Unit]
 Description=Aurion Orchestra
@@ -1019,9 +1035,12 @@ EOF
     if ! boot="$(stalwart_jmap /tmp/aurion-bootstrap.json)"; then
       die "Stalwart bootstrap failed. The admin password is recovery / (see ${SECRETS_FILE}). A tunnel to port 8080 is: ssh -L 8080:127.0.0.1:8080"
     fi
+    local old_umask
+    old_umask="$(umask)"
     umask 077
     printf '%s\n' "$boot" >/root/aurionmail-stalwart-bootstrap.json
     chmod 600 /root/aurionmail-stalwart-bootstrap.json
+    umask "$old_umask"
     python3 - <<'PY'
 import json, os, pathlib, re
 raw = pathlib.Path("/root/aurionmail-stalwart-bootstrap.json").read_text(encoding="utf-8")
@@ -1297,6 +1316,8 @@ collect_setup_urls() {
     token="$(printf '%s\n' "$logs" | sed -n 's/.*Token:[[:space:]]*\([a-f0-9]\{16,\}\).*/\1/p' | head -n 1 || true)"
   fi
   pad="$(printf '%s\n' "$logs" | sed -n 's#.*\(https://[^ ]*/install/#[^ ]*\).*#\1#p' | head -n 1 || true)"
+  local old_umask
+  old_umask="$(umask)"
   umask 077
   {
     echo "Bulwark setup: ${token:+https://web.${DOMAIN}/setup?token=${token}}"
@@ -1308,6 +1329,7 @@ collect_setup_urls() {
     echo "Secrets: ${SECRETS_FILE}"
   } >/root/aurionmail-setup-urls.txt
   chmod 600 /root/aurionmail-setup-urls.txt
+  umask "$old_umask"
 }
 
 summary() {
