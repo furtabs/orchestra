@@ -592,8 +592,11 @@ setup_orchestra() {
   fi
   install -d -o aurion -g aurion -m 750 "$DATA_DIR" "$ORCHESTRA_DIR"
   local url digest zip tmp bin
-  url="$(github_asset AurionMail/orchestra linux-amd64.zip | head -n 1)"
-  digest="$(github_asset AurionMail/orchestra linux-amd64.zip | sed -n '2p')"
+  local -a asset=()
+  mapfile -t asset < <(github_asset AurionMail/orchestra linux-amd64.zip)
+  url="${asset[0]:-}"
+  digest="${asset[1]:-}"
+  [[ -n "$url" ]] || die "Could not find the Orchestra release asset"
   zip=/tmp/aurion-orchestrator.zip
   say "Downloading ${url}"
   curl -fL --retry 3 -o "$zip" "$url"
@@ -1058,7 +1061,7 @@ import json, os, urllib.request, base64, urllib.error, pathlib
 domain = os.environ["DOMAIN"]
 # password is read from the secrets file, not argv
 secrets = {}
-for line in pathlib.Path("/root/aurionmail-secrets.env").read_text(encoding="utf-8").splitlines():
+for line in pathlib.Path(os.environ.get("SECRETS_FILE", "/root/aurionmail-secrets.env")).read_text(encoding="utf-8").splitlines():
     if not line or line.startswith("#") or "=" not in line:
         continue
     k, v = line.split("=", 1)
@@ -1248,8 +1251,12 @@ prepare_plugin() {
   rm -rf "$dir"
   mkdir -p "$dir"
   local js_url man_url
-  js_url="$(github_asset AurionMail/bulwark-pgp-plugin index.js | head -n 1)"
-  man_url="$(github_asset AurionMail/bulwark-pgp-plugin manifest.json | head -n 1)"
+  local -a js_asset=() man_asset=()
+  mapfile -t js_asset < <(github_asset AurionMail/bulwark-pgp-plugin index.js)
+  mapfile -t man_asset < <(github_asset AurionMail/bulwark-pgp-plugin manifest.json)
+  js_url="${js_asset[0]:-}"
+  man_url="${man_asset[0]:-}"
+  [[ -n "$js_url" && -n "$man_url" ]] || die "Could not find the Aurion PGP plugin release"
   curl -fL --retry 3 -o "$dir/index.js" "$js_url"
   curl -fL --retry 3 -o "$dir/manifest.json" "$man_url"
   DOMAIN="$DOMAIN" python3 - <<'PY'
